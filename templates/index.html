@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Allocation Room — Table Order System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="site-head">
+  <div class="brand">
+    <span class="brand-mark">&#9670;</span>
+    <div>
+      <h1>The Allocation Room</h1>
+      <p class="brand-sub">a table &amp; order management engine</p>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="brief">The Brief</button>
+    <button class="tab-btn" data-tab="floor">The Floor</button>
+  </nav>
+</header>
+
+<!-- ================= THE BRIEF ================= -->
+<section id="tab-brief" class="tab-panel active">
+  <div class="brief-wrap">
+
+    <div class="brief-intro">
+      <p class="eyebrow">Design &amp; Rationale</p>
+      <h2>What this system does, and why it's built this way</h2>
+      <p class="lede">A restaurant table order allocation system needs to seat groups against
+      tables of different sizes, without double-booking anything, while wasting as few empty
+      seats as possible — and it has to behave sensibly the moment something unexpected happens:
+      no free table, a bad checkout request, a no-show reservation.</p>
+    </div>
+
+    <ol class="ticket-list">
+
+      <li class="ticket">
+        <div class="ticket-no">01</div>
+        <div class="ticket-body">
+          <h3>Model the real entities, not just data</h3>
+          <p>Three things actually exist in a restaurant's floor operations: a
+          <strong>Table</strong> (fixed capacity, changing status), an <strong>Order</strong>
+          (a running bill tied to whoever currently occupies a table), and a
+          <strong>HistoryEntry</strong> (a permanent record once a group leaves). Keeping these
+          separate — instead of one big "booking" blob — means each one only changes for its
+          own reason, which makes the system easier to reason about and debug.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">02</div>
+        <div class="ticket-body">
+          <h3>Table status is a state machine</h3>
+          <p>A table is <code>AVAILABLE</code>, <code>OCCUPIED</code>, or <code>RESERVED</code>
+          — an enum, not a loose string or boolean. That rules out typo bugs and makes every
+          transition between states explicit and checkable in one place.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">03</div>
+        <div class="ticket-body">
+          <h3>Allocation strategy: best fit</h3>
+          <p>The "smart" part. Instead of grabbing the first free table, the engine filters to
+          tables that are both free <em>and</em> big enough for the group, then picks the
+          <strong>smallest</strong> one that qualifies. A party of two never occupies a
+          six-seater while a two-seater sits empty. This is the same idea as best-fit memory
+          allocation in OS design, applied to seats instead of bytes.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">04</div>
+        <div class="ticket-body">
+          <h3>Scarcity is handled with a real queue, not a rejection</h3>
+          <p>When nothing fits, the group is pushed onto a min-heap keyed by arrival order —
+          first come, first served, at O(log n) per arrival. The queue is drained automatically
+          the instant a table frees up in <code>checkout()</code>, so waiting groups get seated
+          the moment it's possible, without polling.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">05</div>
+        <div class="ticket-body">
+          <h3>Reservations and walk-ins are different lifecycles</h3>
+          <p>A reservation blocks a table from walk-ins the moment it's made, but the table
+          isn't formally "occupied" — and no order or history record exists — until the guest
+          actually arrives and the reservation is honored. That mirrors how the real process
+          works: book it, then seat it. A no-show reservation can also be cancelled to release
+          the table.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">06</div>
+        <div class="ticket-body">
+          <h3>Double allocation is prevented structurally</h3>
+          <p>A dictionary maps every seated group to its table, and every walk-in/reserve call
+          first checks whether that group is already seated, queued, or reserved. This turns a
+          vague requirement ("don't double-book") into a concrete, testable guard clause at the
+          one place state actually changes.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">07</div>
+        <div class="ticket-body">
+          <h3>Failures are exceptions, not silent nulls</h3>
+          <p>Every invalid operation — checking out a group that isn't seated, reserving with a
+          bad size, removing an occupied table — raises a single <code>AllocationError</code>.
+          The API layer catches it centrally and turns it into a clean error response, so the
+          UI can surface exactly what went wrong instead of guessing from a <code>None</code>.</p>
+        </div>
+      </li>
+
+      <li class="ticket">
+        <div class="ticket-no">08</div>
+        <div class="ticket-body">
+          <h3>Reports are derived, not stored</h3>
+          <p>Occupancy and revenue numbers are computed on demand from live table state and the
+          history log — never cached as a second copy of the truth. That avoids the classic bug
+          where a stored summary quietly drifts out of sync with what actually happened.</p>
+        </div>
+      </li>
+
+    </ol>
+
+    <div class="brief-footer">
+      <p><strong>What a second day added:</strong> the core engine stayed the same — it was
+      already correct — but it's now wrapped in a small Flask API and this interface, so the
+      same rules you can read above are the exact rules running live on the right. Every button
+      on <em>The Floor</em> calls the real backend method named next to it.</p>
+      <button class="cta" data-goto="floor">Open the live floor →</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= THE FLOOR ================= -->
+<section id="tab-floor" class="tab-panel">
+  <div class="floor-wrap">
+
+    <!-- Floor plan -->
+    <div class="panel floor-plan-panel">
+      <div class="panel-head">
+        <h2>Floor Plan</h2>
+        <div class="legend">
+          <span class="legend-item"><i class="dot available"></i>Available</span>
+          <span class="legend-item"><i class="dot occupied"></i>Occupied</span>
+          <span class="legend-item"><i class="dot reserved"></i>Reserved</span>
+        </div>
+      </div>
+      <div id="floor-grid" class="floor-grid"></div>
+      <form id="add-table-form" class="inline-form">
+        <input type="number" id="new-table-id" placeholder="Table #" min="1" required>
+        <input type="number" id="new-table-capacity" placeholder="Seats" min="1" required>
+        <button type="submit">+ Add table</button>
+      </form>
+    </div>
+
+    <!-- Actions -->
+    <div class="panel actions-panel">
+      <div class="panel-head"><h2>Actions</h2></div>
+
+      <form class="action-form" id="walkin-form">
+        <p class="action-label">Walk-in <code>walk_in()</code></p>
+        <input type="number" placeholder="Group ID" required name="group_id">
+        <input type="number" placeholder="Party size" min="1" required name="group_size">
+        <button type="submit">Seat group</button>
+      </form>
+
+      <form class="action-form" id="reserve-form">
+        <p class="action-label">Reserve <code>reserve_table()</code></p>
+        <input type="number" placeholder="Group ID" required name="group_id">
+        <input type="number" placeholder="Party size" min="1" required name="group_size">
+        <button type="submit">Reserve table</button>
+      </form>
+
+      <form class="action-form" id="honor-form">
+        <p class="action-label">Guest arrives <code>honor_reservation()</code></p>
+        <input type="number" placeholder="Group ID" required name="group_id">
+        <button type="submit">Honor reservation</button>
+      </form>
+
+      <form class="action-form" id="order-form">
+        <p class="action-label">Add order item <code>add_order_item()</code></p>
+        <input type="number" placeholder="Group ID" required name="group_id">
+        <input type="text" placeholder="Item name" required name="item">
+        <input type="number" placeholder="Qty" min="1" required name="qty">
+        <input type="number" placeholder="Price" min="0" step="0.01" required name="price">
+        <button type="submit">Add to bill</button>
+      </form>
+
+      <form class="action-form" id="checkout-form">
+        <p class="action-label">Checkout <code>checkout()</code></p>
+        <input type="number" placeholder="Group ID" required name="group_id">
+        <button type="submit">Check out group</button>
+      </form>
+
+      <div id="toast" class="toast"></div>
+    </div>
+
+    <!-- Queue + Reservations -->
+    <div class="panel rail-panel">
+      <div class="panel-head"><h2>Waiting Rail</h2></div>
+      <div id="queue-list" class="rail-list"></div>
+      <div class="panel-head sub"><h3>Pending Reservations</h3></div>
+      <div id="reservations-list" class="rail-list"></div>
+    </div>
+
+    <!-- Reports -->
+    <div class="panel reports-panel">
+      <div class="panel-head"><h2>Reports</h2></div>
+      <div class="report-grid" id="report-grid"></div>
+    </div>
+
+    <!-- History -->
+    <div class="panel history-panel">
+      <div class="panel-head"><h2>Order History</h2></div>
+      <div id="history-list" class="history-list"></div>
+    </div>
+
+  </div>
+</section>
+
+<script src="/static/script.js"></script>
+</body>
+</html>
